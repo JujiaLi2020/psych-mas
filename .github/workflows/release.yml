@@ -1,146 +1,67 @@
-name: Publish PsyMAS release
-
+name: Publish verified PsyMAS 0.7.8 Demo image
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to build and verify
+        description: Desktop image tag
         required: true
-        default: v0.7.8
-  push:
-    tags:
-      - "v*"
+        type: choice
+        options: [v0.7.8]
 
 permissions:
-  contents: write
+  contents: read
   packages: write
-  attestations: write
   id-token: write
+  attestations: write
 
 env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  IMAGE: ghcr.io/jujiali2020/psych-mas
+  BASE_DIGEST: sha256:6602b6cca32498260f5a594956db1eefab203fa89adfdcd9392ff79128fd8982
 
 jobs:
-  container:
+  publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
-          ref: ${{ env.RELEASE_TAG }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Sign in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate image metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=semver,pattern={{version}},value=${{ env.RELEASE_TAG }}
-            type=raw,value=latest
-          labels: |
-            org.opencontainers.image.title=PsyMAS
-            org.opencontainers.image.description=Human-in-the-loop psychometric forensics workbench
-            org.opencontainers.image.licenses=MIT
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-
-      - name: Build and publish image
-        id: push
+      - name: Stage only the two verified source files in the build context
+        run: |
+          cp ui.py psymas_ui/run_snapshot.py release/demo-078/
+          cd release/demo-078
+          echo 'e0940e7f7e960d6b5e8ece02104a319f4bde63e8169ae28e39f380de2b576f3b  ui.py' | sha256sum -c
+          echo '37d91c13a87b2a32218516976a155d9ff017c817a87bba706fb21efcafe6c140  run_snapshot.py' | sha256sum -c
+      - id: build
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: ./Dockerfile
+          context: release/demo-078
           platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          sbom: true
+          outputs: type=image,name=ghcr.io/jujiali2020/psych-mas,push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
-
-      - name: Attest image provenance
-        uses: actions/attest-build-provenance@v3
-        with:
-          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
-
-      - name: Verify published container runtime
-        run: |
-          version="${RELEASE_TAG#v}"
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
-          docker run --rm "$image" python -m psymas_cli --version
-          docker run --rm "$image" python -c "import zipfile; from psymas_ui.app_config import APP_VERSION, DEMO_EVALUATED_SNAPSHOT_PATH; assert APP_VERSION == '$version'; assert zipfile.ZipFile(DEMO_EVALUATED_SNAPSHOT_PATH).testzip() is None"
-
-  windows-installer:
-    needs: container
-    runs-on: windows-latest
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ env.RELEASE_TAG }}
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-
-      - name: Verify release and build CLI packages
-        shell: pwsh
-        run: |
-          python scripts/verify_release.py
-          python -m pip install --upgrade build
-          python -m build
-          $version = "${{ env.RELEASE_TAG }}".TrimStart('v')
-          python scripts/verify_release.py --wheel "dist/psych_mas-$version-py3-none-any.whl"
-          Get-ChildItem dist/psych_mas-*.whl,dist/psych_mas-*.tar.gz | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256" -Encoding ascii
-          }
-
-      - name: Install Inno Setup
-        run: choco install innosetup --no-progress -y
-
-      - name: Build Windows installer
-        shell: pwsh
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\PsyMAS.iss'
-
-      - name: Generate SHA-256 checksum
-        shell: pwsh
-        run: |
-          $name = "PsyMAS-Setup-Windows-${{ env.RELEASE_TAG }}.exe"
-          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $name" | Set-Content "dist/$name.sha256" -Encoding ascii
-
-      - name: Create or update GitHub Release
-        shell: pwsh
+          sbom: true
+      - name: Load the packaged Demo through the Scenario C UI route
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          gh release view "${{ env.RELEASE_TAG }}" 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create "${{ env.RELEASE_TAG }}" --title "PsyMAS ${{ env.RELEASE_TAG }}" --generate-notes
-          }
-          $version = "${{ env.RELEASE_TAG }}".TrimStart('v')
-          gh release upload "${{ env.RELEASE_TAG }}" "dist/psych_mas-$version-py3-none-any.whl" "dist/psych_mas-$version-py3-none-any.whl.sha256" "dist/psych_mas-$version.tar.gz" "dist/psych_mas-$version.tar.gz.sha256" "dist/PsyMAS-Setup-Windows-${{ env.RELEASE_TAG }}.exe" "dist/PsyMAS-Setup-Windows-${{ env.RELEASE_TAG }}.exe.sha256" --clobber
-
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v6
+          docker run --rm --network none --tmpfs /app/data/output -e PYTHONPATH=/app \
+            -v "$PWD/scripts/verify_container_demo.py:/tmp/verify_demo.py:ro" \
+            "$IMAGE@$DIGEST" python /tmp/verify_demo.py
+      - uses: actions/attest-build-provenance@v3
         with:
-          name: PsyMAS-Setup-Windows-${{ env.RELEASE_TAG }}
-          path: |
-            dist/PsyMAS-Setup-Windows-${{ env.RELEASE_TAG }}.exe
-            dist/PsyMAS-Setup-Windows-${{ env.RELEASE_TAG }}.exe.sha256
+          subject-name: ghcr.io/jujiali2020/psych-mas
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Update only the tested 0.7.8 tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          current=$(docker buildx imagetools inspect "$IMAGE:0.7.8" | awk '$1=="Digest:" {print $2}')
+          test "$current" = "$BASE_DIGEST" || test "$current" = "$DIGEST"
+          docker buildx imagetools create -t "$IMAGE:0.7.8" "$IMAGE@$DIGEST"
+          actual=$(docker buildx imagetools inspect "$IMAGE:0.7.8" | awk '$1=="Digest:" {print $2}')
+          test "$actual" = "$DIGEST"
+          printf 'Verified published image %s@%s\n' "$IMAGE" "$actual" >> "$GITHUB_STEP_SUMMARY"
