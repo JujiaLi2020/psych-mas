@@ -140,7 +140,32 @@ ghcr.io/jujiali2020/psych-mas:0.7.8
 sha256:47ab7587b64ba4792fd13beb8f6e00a9a53e432fbc7c553dea5392b7d581fc4f
 ```
 
-Zenodo archive: [10.5281/zenodo.22761090](https://doi.org/10.5281/zenodo.22761090).
+### Software and reproducibility archives
+
+The archived software release and the companion reproducibility
+dataset are available separately on Zenodo.
+
+- **PsyMAS v0.7.8 software archive**
+  [10.5281/zenodo.23399811](https://doi.org/10.5281/zenodo.23399811)
+
+- **Companion reproducibility dataset (version 1.0)**
+  [10.5281/zenodo.25300517](https://doi.org/10.5281/zenodo.25300517)
+
+The software archive provides the versioned PsyMAS release.
+The companion dataset contains the materials and scripts used
+to reproduce the analyses reported in the manuscript.
+See `VERSIONS.md` in the reproducibility package for the
+distinction between the tagged release and the revision source.
+
+The evaluated Demo distributed with v0.7.8 preserves a run
+originally generated with v0.7.7. The Docker image digest
+listed above identifies the distribution image. The original
+Demo manifest does not record an image digest.
+
+**Archive clarification.** The Zenodo link in the README
+preserved at tag `v0.7.8` refers to the earlier v0.7.7 archive.
+Please use the v0.7.8 software DOI listed above when citing
+this release.
 
 ## Project Structure
 
