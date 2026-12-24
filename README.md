@@ -148,8 +148,8 @@ dataset are available separately on Zenodo.
 - **PsyMAS v0.7.8 software archive**
   [10.5281/zenodo.23399811](https://doi.org/10.5281/zenodo.23399811)
 
-- **Companion reproducibility dataset (version 1.0)**
-  [10.5281/zenodo.25300517](https://doi.org/10.5281/zenodo.25300517)
+- **Companion reproducibility dataset (version 1.1)**
+  [10.5281/zenodo.25303279](https://doi.org/10.5281/zenodo.25303279)
 
 The software archive provides the versioned PsyMAS release.
 The companion dataset contains the materials and scripts used
